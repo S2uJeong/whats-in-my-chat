@@ -1,0 +1,7 @@
+data/
+eval/private/
+.env
+__pycache__/
+.superpowers/
+.venv/
+*.db
