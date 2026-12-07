@@ -32,7 +32,8 @@ class RecencyCoverage:
         messages = [{"role": "user", "content": self._prompt(ctx)}]
         for rnd in range(MAX_ROUNDS + 2):
             use_tools = rnd < MAX_ROUNDS
-            r = await ctx.llm.complete("verify", system, messages, ctx.tools.TOOL_SPECS if use_tools else None, 2048)
+            r = await ctx.llm.complete("verify", system, messages, ctx.tools.TOOL_SPECS, 2048,
+                                       None if use_tools else {"type": "none"})
             ctx.usage = ctx.usage + r.usage
             if r.tool_calls and use_tools:
                 messages.append({"role": "assistant", "content": r.content})

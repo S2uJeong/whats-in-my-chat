@@ -42,7 +42,7 @@ async def test_feedback_appended(tools):
 async def test_round_limit_forces_final(tools):
     llm = FakeLLM({"analysis": [tool_res("list_speakers", {}, f"t{i}") for i in range(6)] + [res(ANSWER)]})
     ans, _ = await analyze(llm, tools, "q", QuestionType.OTHER, [], max_tool_rounds=6)
-    assert llm.calls[5][3] is not None and llm.calls[6][3] is None
+    assert llm.calls[5][4] is None and llm.calls[6][4] == {"type": "none"}
     assert ans.answer == "토요일"
 
 
@@ -56,3 +56,10 @@ async def test_bad_json_retried_then_error(tools):
     llm = FakeLLM({"analysis": [res("oops"), res("still")]})
     with pytest.raises(LLMOutputError):
         await analyze(llm, tools, "q", QuestionType.OTHER, [])
+
+
+async def test_json_retry_after_tool_use_keeps_valid_structure(tools):
+    llm = FakeLLM({"analysis": [tool_res("search", {"query": "토욜"}), res("음… 정리하면"), res(ANSWER)]})
+    ans, _ = await analyze(llm, tools, "q", QuestionType.OTHER, [])
+    assert ans.answer == "토요일"
+    assert llm.calls[2][3] is not None and llm.calls[2][4] == {"type": "none"}

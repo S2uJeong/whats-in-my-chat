@@ -42,7 +42,8 @@ class LLMOutputError(Exception):
 
 class LLM(Protocol):
     async def complete(self, role: ModelRole, system: list[dict], messages: list[dict],
-                       tools: list[dict] | None = None, max_tokens: int = 2048) -> LLMResult: ...
+                       tools: list[dict] | None = None, max_tokens: int = 2048,
+                       tool_choice: dict | None = None) -> LLMResult: ...
 
 
 class AnthropicLLM:
@@ -55,10 +56,12 @@ class AnthropicLLM:
         self.models = {"input": settings.model_input, "analysis": settings.model_analysis,
                        "verify": settings.model_verify}
 
-    async def complete(self, role, system, messages, tools=None, max_tokens=2048) -> LLMResult:
+    async def complete(self, role, system, messages, tools=None, max_tokens=2048, tool_choice=None) -> LLMResult:
         kw = dict(model=self.models[role], system=system, messages=messages, max_tokens=max_tokens)
         if tools:
             kw["tools"] = tools
+            if tool_choice:
+                kw["tool_choice"] = tool_choice
         r = await self.client.messages.create(**kw)
         text, calls, content = [], [], []
         for b in r.content:
@@ -75,11 +78,29 @@ class AnthropicLLM:
         return LLMResult("".join(text), calls, usage, r.stop_reason, content)
 
 
-_FENCE = re.compile(r"^```(?:json)?\s*|\s*```$")
+_FENCE = re.compile(r"```(?:json)?\s*(.*?)```", re.S)
 
 
 def parse_json(text: str):
-    return json.loads(_FENCE.sub("", text.strip()))
+    """Parse model output that should be JSON, tolerating prose and code fences around it."""
+    text = text.strip()
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        pass
+    for m in _FENCE.finditer(text):
+        try:
+            return json.loads(m.group(1))
+        except json.JSONDecodeError:
+            continue
+    dec = json.JSONDecoder()
+    for i, ch in enumerate(text):
+        if ch in "{[":
+            try:
+                return dec.raw_decode(text, i)[0]
+            except json.JSONDecodeError:
+                continue
+    raise json.JSONDecodeError("no JSON found", text, 0)
 
 
 async def complete_json(llm: LLM, role: ModelRole, system: list[dict], messages: list[dict],

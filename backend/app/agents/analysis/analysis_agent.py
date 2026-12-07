@@ -33,7 +33,9 @@ async def analyze(llm: LLM, tools, question: str, qtype: QuestionType, rules: li
         use_tools = rounds < max_tool_rounds
         if not use_tools and rounds == max_tool_rounds:
             _add_user_text(messages, FINAL_NUDGE)
-        r = await llm.complete("analysis", system, messages, tools.TOOL_SPECS if use_tools else None, 4096)
+        # Always send the tool definitions: the API rejects tool blocks in history without them.
+        r = await llm.complete("analysis", system, messages, tools.TOOL_SPECS, 4096,
+                               None if use_tools else {"type": "none"})
         usage = usage + r.usage
         if r.tool_calls and use_tools:
             messages.append({"role": "assistant", "content": r.content})

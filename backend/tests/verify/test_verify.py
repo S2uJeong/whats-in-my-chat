@@ -85,7 +85,7 @@ async def test_recency_uses_tools_and_reports(make_ctx):
     v, _ = await verify(make_ctx(answer_with(), llm))
     assert v.stages_run == [1, 2, 3] and v.issues[0].check == "recency_coverage"
     assert v.issues[0].claim_index is None
-    assert llm.calls[1][3] is not None
+    assert llm.calls[1][3] is not None and llm.calls[1][4] is None
 
 
 async def test_not_found_runs_only_stage3(make_ctx):
