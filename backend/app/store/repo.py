@@ -143,8 +143,8 @@ def save_chunk(conn, conversation_id, seq_start, seq_end, summary, tags, embeddi
     cur = conn.execute(
         "insert into chunks(user_id, conversation_id, seq_start, seq_end, summary, tags) values (?,?,?,?,?,?)",
         (USER, conversation_id, seq_start, seq_end, summary, json.dumps(tags, ensure_ascii=False)))
-    conn.execute("insert into chunk_vec(chunk_id, embedding) values (?, ?)",
-                 (cur.lastrowid, sqlite_vec.serialize_float32(embedding)))
+    conn.execute("insert into chunk_vec(chunk_id, conversation_id, embedding) values (?, ?, ?)",
+                 (cur.lastrowid, conversation_id, sqlite_vec.serialize_float32(embedding)))
     conn.commit()
     return cur.lastrowid
 

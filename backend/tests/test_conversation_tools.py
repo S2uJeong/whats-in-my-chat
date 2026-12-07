@@ -66,3 +66,15 @@ async def test_search_with_vector_chunks(conn):
                                FakeEmbedder(), Settings())
     out = ConversationTools(conn, cid, FakeEmbedder()).search("양갈비")
     assert out[0].endswith("양갈비 먹자") and len(out) == 2   # 벡터 경로로 같은 청크의 메시지도 포함
+
+
+def test_vector_search_not_starved_by_other_rooms(conn):
+    from app.store.repo import save_chunk
+
+    e = FakeEmbedder()
+    other = seed(conn, [("다라", f"x{i}") for i in range(60)])
+    for i in range(60):
+        save_chunk(conn, other, i + 1, i + 1, "q", [], e.embed(["양갈비"])[0])   # 다른 방이 상위 50개를 독차지
+    mine = seed(conn, [("다라", "전혀 다른 말")])
+    save_chunk(conn, mine, 1, 1, "s", [], e.embed(["무관"])[0])
+    assert ConversationTools(conn, mine, e).search("양갈비") == ["[#1 2026-11-23 19:00] 다라(친구): 전혀 다른 말"]

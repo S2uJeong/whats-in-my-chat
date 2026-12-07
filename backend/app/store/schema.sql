@@ -41,6 +41,7 @@ CREATE TRIGGER IF NOT EXISTS messages_ai AFTER INSERT ON messages BEGIN
   INSERT INTO messages_fts(rowid, content) VALUES (new.id, new.content); END;
 CREATE TRIGGER IF NOT EXISTS messages_ad AFTER DELETE ON messages BEGIN
   INSERT INTO messages_fts(messages_fts, rowid, content) VALUES ('delete', old.id, old.content); END;
-CREATE VIRTUAL TABLE IF NOT EXISTS chunk_vec USING vec0(chunk_id INTEGER PRIMARY KEY, embedding float[1024]);
+CREATE VIRTUAL TABLE IF NOT EXISTS chunk_vec USING vec0(
+  chunk_id INTEGER PRIMARY KEY, conversation_id INTEGER PARTITION KEY, embedding float[1024]);
 CREATE TRIGGER IF NOT EXISTS chunks_ad AFTER DELETE ON chunks BEGIN
   DELETE FROM chunk_vec WHERE chunk_id = old.id; END;

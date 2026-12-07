@@ -50,7 +50,7 @@ class ConversationTools:
         vec = sqlite_vec.serialize_float32(self.embedder.embed([query])[0])
         rows = self.conn.execute(
             "select c.seq_start, c.seq_end from chunk_vec v join chunks c on c.id = v.chunk_id "
-            "where v.embedding match ? and k = 50 and c.conversation_id = ? order by v.distance limit 5",
+            "where v.embedding match ? and k = 5 and v.conversation_id = ? order by v.distance",
             (vec, self.cid)).fetchall()
         ids = []
         for s, e in rows:
