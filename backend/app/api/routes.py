@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import secrets
+from contextlib import asynccontextmanager
 import time
 from dataclasses import asdict
 from pathlib import Path
@@ -15,6 +17,7 @@ from app.agents.input.input_agent import process_conversation
 from app.domain import RawMessage, Role
 from app.graph import ask
 from app.ingest.merge import MergeStatus, merge
+from app.llm.provider import LLMOutputError
 from app.ingest.speakers import suggest_roles
 from app.parsers.archive import parse_upload
 from app.parsers.base import UnsupportedFormat
@@ -42,18 +45,31 @@ def _err(status: int, error: str, **extra) -> JSONResponse:
     return JSONResponse({"error": error, **extra}, status_code=status)
 
 
-def create_app(conn, llm, embedder, settings, feedback_path: Path | None = None) -> FastAPI:
-    app = FastAPI(title="chat-qa")
+def create_app(conn, llm, embedder, settings, feedback_path: Path | None = None, warmup: bool = False) -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(_app):
+        if warmup:  # load the embedding model before the first request instead of during it
+            await asyncio.to_thread(embedder.embed, ["warmup"])
+        yield
+
+    app = FastAPI(title="chat-qa", lifespan=lifespan)
     staged: dict[str, dict] = {}
     feedback_path = Path(feedback_path or DEFAULT_FEEDBACK)
+
+    # A server restart interrupts background processing; let the user retry via /reprocess.
+    conn.execute("update conversations set status='failed' where status='processing'")
+    conn.commit()
 
     def exists(cid: int) -> bool:
         return repo.get_status(conn, cid) is not None
 
-    async def process(cid: int, from_seq: int) -> None:
+    def existing_raw(cid: int) -> list[RawMessage]:
+        return [RawMessage(m.sent_at, m.speaker_name, m.content, m.kind) for m in repo.messages(conn, cid)]
+
+    async def process(cid: int) -> None:
         try:
             run_enrichers(conn, cid)
-            await process_conversation(conn, cid, llm, embedder, settings, only_from_seq=from_seq)
+            await process_conversation(conn, cid, llm, embedder, settings)
             repo.set_status(conn, cid, "ready")
         except Exception:
             repo.set_status(conn, cid, "failed")
@@ -73,8 +89,7 @@ def create_app(conn, llm, embedder, settings, feedback_path: Path | None = None)
         existing = []
         previous: dict[str, Role] = {}
         if conversation_id is not None:
-            existing = [RawMessage(m.sent_at, m.speaker_name, m.content, m.kind)
-                        for m in repo.messages(conn, conversation_id)]
+            existing = existing_raw(conversation_id)
             previous = repo.speaker_roles(conn, conversation_id)
         result = merge(existing, pf.messages)
         counts: dict[str, int] = {}
@@ -98,10 +113,18 @@ def create_app(conn, llm, embedder, settings, feedback_path: Path | None = None)
         st = staged.pop(token, None)
         if st is None or st["expires"] < time.time():
             return _err(404, "token_expired")
-        result = st["result"]
+        cid = st["cid"]
+        if cid is not None:
+            status_now = repo.get_status(conn, cid)
+            if status_now is None:
+                return _err(404, "not_found")
+            if status_now == "processing":
+                return _err(409, "processing")
+            result = merge(existing_raw(cid), st["pf"].messages)   # DB may have changed since preview
+        else:
+            result = st["result"]
         if result.status == MergeStatus.CONFLICT:
             return _err(409, "conflict")
-        cid = st["cid"]
         if cid is None:
             cid = repo.create_conversation(conn, st["pf"].room_name, st["pf"].source_type)
         roles = {**st["roles"], **body.roles}
@@ -110,24 +133,23 @@ def create_app(conn, llm, embedder, settings, feedback_path: Path | None = None)
         ids = repo.append_messages(conn, cid, upload_id, result.new)
         repo.finish_upload(conn, upload_id, len(ids))
         if ids:
-            first_seq = conn.execute("select seq from messages where id=?", (ids[0],)).fetchone()[0]
             repo.set_status(conn, cid, "processing")
-            background.add_task(process, cid, first_seq)
+            background.add_task(process, cid)
         return {"conversation_id": cid, "added_count": len(ids), "merge_status": result.status.value}
 
     @app.get("/api/conversations")
-    def list_conversations():
+    async def list_conversations():
         return repo.list_conversations(conn)
 
     @app.delete("/api/conversations/{cid}")
-    def delete(cid: int):
+    async def delete(cid: int):
         if not exists(cid):
             return _err(404, "not_found")
         repo.delete_conversation(conn, cid)
         return Response(status_code=204)
 
     @app.get("/api/conversations/{cid}/status")
-    def status(cid: int):
+    async def status(cid: int):
         s = repo.get_status(conn, cid)
         return _err(404, "not_found") if s is None else {"status": s}
 
@@ -138,7 +160,14 @@ def create_app(conn, llm, embedder, settings, feedback_path: Path | None = None)
             return _err(404, "not_found")
         if s != "ready":
             return _err(409, s)
-        r = await ask(conn, cid, body.question, llm, embedder, settings)
+        try:
+            r = await ask(conn, cid, body.question, llm, embedder, settings)
+        except LLMOutputError as e:
+            return _err(502, "llm_error", detail=str(e)[:200])
+        except Exception as e:  # upstream API errors (rate limit, overload, network)
+            if type(e).__module__.startswith("anthropic"):
+                return _err(502, "llm_error", detail=type(e).__name__)
+            raise
         seqs = sorted({c.seq for cl in r.answer.claims for c in cl.citations})
         msgs = [m for s_ in seqs for m in repo.messages(conn, cid, s_, s_)]
         anns = repo.annotations_for(conn, [m.id for m in msgs])
@@ -146,14 +175,25 @@ def create_app(conn, llm, embedder, settings, feedback_path: Path | None = None)
                 "retries": r.retries, "usage": asdict(r.usage),
                 "citations": {str(m.seq): format_message(m, anns.get(m.id, [])) for m in msgs}}
 
+    @app.post("/api/conversations/{cid}/reprocess", status_code=202)
+    async def reprocess(cid: int, background: BackgroundTasks):
+        s_ = repo.get_status(conn, cid)
+        if s_ is None:
+            return _err(404, "not_found")
+        if s_ == "processing":
+            return _err(409, "processing")
+        repo.set_status(conn, cid, "processing")
+        background.add_task(process, cid)
+        return {"status": "processing"}
+
     @app.get("/api/conversations/{cid}/messages")
-    def around(cid: int, around: int, radius: int = 5):
+    async def around(cid: int, around: int, radius: int = 5):
         if not exists(cid):
             return _err(404, "not_found")
         return ConversationTools(conn, cid, embedder).get_messages(max(1, around - radius), around + radius)
 
     @app.post("/api/qa/{qa_id}/feedback")
-    def feedback(qa_id: int, body: FeedbackBody):
+    async def feedback(qa_id: int, body: FeedbackBody):
         row = conn.execute("select conversation_id, question, answer_json from qa_logs where id=?", (qa_id,)).fetchone()
         if row is None:
             return _err(404, "not_found")

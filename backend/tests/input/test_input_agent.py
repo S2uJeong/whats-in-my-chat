@@ -40,3 +40,34 @@ async def test_process_only_from_seq_keeps_earlier_chunks(conn):
     llm = FakeLLM({"input": [res(SUMMARY)]})
     n = await process_conversation(conn, cid, llm, FakeEmbedder(), Settings(), only_from_seq=3)
     assert n == 1 and [(c["seq_start"], c["seq_end"]) for c in chunks(conn, cid)] == [(1, 1), (2, 2), (3, 3)]
+
+
+async def test_partial_failure_keeps_done_chunks_and_rerun_fills_gap(conn):
+    import pytest
+    from app.llm.provider import LLMOutputError
+
+    base = datetime(2026, 7, 1, 10, 0)
+    cid = seed(conn, [("다라", f"m{i}", base + timedelta(hours=2 * i)) for i in range(3)])
+    bad = res("not json")
+    with pytest.raises(LLMOutputError):
+        await process_conversation(conn, cid, FakeLLM({"input": [res(SUMMARY), bad, bad, res(SUMMARY)]}),
+                                   FakeEmbedder(), Settings())
+    assert [(c["seq_start"], c["seq_end"]) for c in chunks(conn, cid)] == [(1, 1), (3, 3)]
+    n = await process_conversation(conn, cid, FakeLLM({"input": [res(SUMMARY)]}), FakeEmbedder(), Settings())
+    assert n == 1 and [(c["seq_start"], c["seq_end"]) for c in chunks(conn, cid)] == [(1, 1), (2, 2), (3, 3)]
+
+
+async def test_embedding_runs_off_event_loop_thread(conn):
+    import threading
+
+    class ThreadSpy(FakeEmbedder):
+        threads = set()
+
+        def embed(self, texts):
+            self.threads.add(threading.get_ident())
+            return super().embed(texts)
+
+    cid = seed(conn, [("다라", "m")])
+    spy = ThreadSpy()
+    await process_conversation(conn, cid, FakeLLM({"input": [res(SUMMARY)]}), spy, Settings())
+    assert spy.threads and threading.get_ident() not in spy.threads

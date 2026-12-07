@@ -5,4 +5,4 @@ from app.llm.provider import AnthropicLLM
 from app.store.db import connect
 
 settings = Settings()
-app = create_app(connect(settings.db_path), AnthropicLLM(settings), BgeM3Embedder(), settings)
+app = create_app(connect(settings.db_path), AnthropicLLM(settings), BgeM3Embedder(), settings, warmup=True)

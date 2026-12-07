@@ -123,3 +123,88 @@ def test_feedback_written(env):
     assert client.post(f"/api/qa/{qa}/feedback", json={"correct_answer": "7시 맞음"}).status_code == 200
     line = json.loads((tmp / "private" / "feedback.jsonl").read_text().splitlines()[0])
     assert line["question"] == "몇 시?" and line["correct_answer"] == "7시 맞음" and line["conversation_id"] == cid
+
+
+def test_all_handlers_run_on_event_loop(env):
+    import inspect
+    client, _, _, _ = env
+    for r in client.app.routes:
+        if getattr(r, "path", "").startswith("/api"):
+            assert inspect.iscoroutinefunction(r.endpoint), r.path   # 공유 SQLite 연결을 한 스레드에서만 사용
+
+
+def test_startup_resets_stuck_processing(env):
+    client, llm, conn, tmp = env
+    _, c = upload(client)
+    cid = c.json()["conversation_id"]
+    set_status(conn, cid, "processing")
+    create_app(conn=conn, llm=llm, embedder=FakeEmbedder(), settings=Settings(), feedback_path=tmp / "f.jsonl")
+    assert client.get(f"/api/conversations/{cid}/status").json() == {"status": "failed"}
+
+
+def test_reprocess_recovers_failed_room(env):
+    client, llm, conn, _ = env
+    _, c = upload(client)
+    cid = c.json()["conversation_id"]
+    conn.execute("delete from chunks where conversation_id=?", (cid,))
+    conn.commit()
+    set_status(conn, cid, "failed")
+    r = client.post(f"/api/conversations/{cid}/reprocess")
+    assert r.status_code == 202
+    assert client.get(f"/api/conversations/{cid}/status").json() == {"status": "ready"}
+    assert conn.execute("select count(*) from chunks where conversation_id=?", (cid,)).fetchone()[0] > 0
+
+
+def test_reprocess_while_processing_409(env):
+    client, _, conn, _ = env
+    _, c = upload(client)
+    cid = c.json()["conversation_id"]
+    set_status(conn, cid, "processing")
+    assert client.post(f"/api/conversations/{cid}/reprocess").status_code == 409
+
+
+def test_two_previews_confirmed_do_not_duplicate(env):
+    client, _, conn, _ = env
+    _, c = upload(client)
+    cid = c.json()["conversation_id"]
+    p1 = client.post("/api/uploads", files={"file": ("T.txt", TXT + EXTRA)}, data={"conversation_id": str(cid)}).json()
+    p2 = client.post("/api/uploads", files={"file": ("T.txt", TXT + EXTRA)}, data={"conversation_id": str(cid)}).json()
+    assert client.post(f"/api/uploads/{p1['token']}/confirm", json={"roles": {}}).json()["added_count"] == 3
+    assert client.post(f"/api/uploads/{p2['token']}/confirm", json={"roles": {}}).json()["added_count"] == 0
+
+
+def test_confirm_into_processing_room_409(env):
+    client, _, conn, _ = env
+    _, c = upload(client)
+    cid = c.json()["conversation_id"]
+    p = client.post("/api/uploads", files={"file": ("T.txt", TXT + EXTRA)}, data={"conversation_id": str(cid)}).json()
+    set_status(conn, cid, "processing")
+    r = client.post(f"/api/uploads/{p['token']}/confirm", json={"roles": {}})
+    assert r.status_code == 409 and r.json() == {"error": "processing"}
+
+
+def test_llm_failure_returns_502_not_500(env):
+    client, llm, _, _ = env
+    _, c = upload(client)
+    cid = c.json()["conversation_id"]
+    llm.script["input"] = [res("schedule")]
+    llm.script["analysis"] = [res("no json"), res("still no json")]
+    r = client.post(f"/api/conversations/{cid}/questions", json={"question": "q"})
+    assert r.status_code == 502 and r.json()["error"] == "llm_error"
+
+
+def test_embedder_warmed_up_off_loop_at_startup(conn, tmp_path):
+    import threading
+
+    calls = []
+
+    class Spy(FakeEmbedder):
+        def embed(self, texts):
+            calls.append(threading.get_ident())
+            return super().embed(texts)
+
+    app = create_app(conn=conn, llm=FakeLLM({}), embedder=Spy(), settings=Settings(),
+                     feedback_path=tmp_path / "f.jsonl", warmup=True)
+    with TestClient(app):
+        pass
+    assert len(calls) == 1
