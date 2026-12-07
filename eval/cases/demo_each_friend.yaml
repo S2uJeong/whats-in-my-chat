@@ -1,0 +1,5 @@
+id: demo_each_friend
+fixture: demo_friends.txt
+me: 가나
+question: 담주 강남 모임에 친구들 각자 언제 된대?
+expect_contains: ["다라", "마바", "사아"]
