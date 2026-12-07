@@ -1,0 +1,5 @@
+id: demo_me_place_time
+fixture: demo_friends.txt
+me: 가나
+question: 내가 몇 시까지 어디 간다고 했지?
+expect_contains: [["6시40분", "6시 40분", "18:40", "18시 40분"], "성수"]

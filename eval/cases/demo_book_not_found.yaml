@@ -1,0 +1,5 @@
+id: demo_book_not_found
+fixture: demo_friends.txt
+me: 가나
+question: 예전에 책 얘기 했던 거 내가 뭐라고 했지?
+expect_not_found: true

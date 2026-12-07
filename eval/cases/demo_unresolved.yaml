@@ -1,0 +1,5 @@
+id: demo_unresolved
+fixture: demo_friends.txt
+me: 가나
+question: 송년회 날짜 정해졌어?
+expect_contains: [["정해지지", "안 정해", "미정", "확정되지", "잡히지"]]

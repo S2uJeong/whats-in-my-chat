@@ -1,0 +1,5 @@
+id: demo_relative_saturday
+fixture: demo_friends.txt
+me: 가나
+question: 토요일 풋살 약속이 정확히 며칠이야?
+expect_contains: [["11월 28일", "11-28"]]

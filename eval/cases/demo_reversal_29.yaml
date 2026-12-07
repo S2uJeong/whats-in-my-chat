@@ -1,0 +1,5 @@
+id: demo_reversal_29
+fixture: demo_friends.txt
+me: 가나
+question: 다라랑 선릉 점심 약속 언제야?
+expect_contains: [["10월 29일", "10-29", "29일"]]
