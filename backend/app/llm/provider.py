@@ -78,7 +78,7 @@ class AnthropicLLM:
 _FENCE = re.compile(r"^```(?:json)?\s*|\s*```$")
 
 
-def _parse(text: str):
+def parse_json(text: str):
     return json.loads(_FENCE.sub("", text.strip()))
 
 
@@ -87,13 +87,13 @@ async def complete_json(llm: LLM, role: ModelRole, system: list[dict], messages:
     r = await llm.complete(role, system, messages, None, max_tokens)
     usage = r.usage
     try:
-        return _parse(r.text), usage
+        return parse_json(r.text), usage
     except (json.JSONDecodeError, ValueError):
         retry = messages + [{"role": "assistant", "content": r.text or "(empty)"},
                             {"role": "user", "content": "JSON만 다시 출력하세요. 다른 텍스트는 쓰지 마세요."}]
         r2 = await llm.complete(role, system, retry, None, max_tokens)
         usage = usage + r2.usage
         try:
-            return _parse(r2.text), usage
+            return parse_json(r2.text), usage
         except (json.JSONDecodeError, ValueError) as e:
             raise LLMOutputError(r2.text) from e

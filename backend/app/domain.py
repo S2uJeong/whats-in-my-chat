@@ -65,3 +65,31 @@ class Annotation:
     estimated: bool
     source: str
     version: int
+
+
+@dataclass
+class Citation:
+    seq: int
+    quote: str
+
+
+@dataclass
+class Claim:
+    text: str
+    citations: list[Citation]
+    unverified: bool = False
+
+
+@dataclass
+class Answer:
+    answer: str
+    claims: list[Claim]
+    not_found: bool
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "Answer":
+        claims = [Claim(str(c.get("text", "")),
+                        [Citation(int(x["seq"]), str(x.get("quote", ""))) for x in c.get("citations") or []],
+                        bool(c.get("unverified", False)))
+                  for c in d.get("claims") or []]
+        return cls(str(d.get("answer", "")), claims, bool(d.get("not_found", False)))
