@@ -18,3 +18,10 @@ class Parser(Protocol):
     def detect(self, name: str, data: bytes) -> bool: ...
 
     def parse(self, name: str, data: bytes) -> ParsedFile: ...
+
+
+def registry() -> list[Parser]:
+    from app.parsers.kakao_csv import KakaoCsvParser
+    from app.parsers.kakao_txt import KakaoTxtParser
+
+    return [KakaoTxtParser(), KakaoCsvParser()]
