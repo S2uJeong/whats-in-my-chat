@@ -1,0 +1,8 @@
+id: latest_state_wins
+target: analysis
+question_types: [schedule, per_speaker_state]
+text: >-
+  같은 주제(약속 날짜·시간·장소, 각자의 의견)는 가장 마지막 발언을 기준으로 답한다.
+  중간에 번복·오해 정정이 있었으면 최종 내용과 함께 바뀌었다는 사실을 밝힌다.
+  확정되지 않은 약속은 "아직 정해지지 않았다"고 답한다.
+cases: [demo_reversal_29, demo_unresolved]
