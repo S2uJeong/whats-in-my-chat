@@ -43,6 +43,8 @@ class RecencyCoverage:
                 continue
             try:
                 data = parse_json(r.text)
+                if not isinstance(data, dict):
+                    raise ValueError("expected an object")
             except ValueError:
                 messages.append({"role": "assistant", "content": r.text or "(empty)"})
                 messages.append({"role": "user", "content": "JSON만 다시 출력하세요."})

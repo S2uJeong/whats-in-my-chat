@@ -84,13 +84,19 @@ class ConversationTools:
         return [f"{n}({ROLE_LABEL[r]})" for n, r in repo.speaker_roles(self.conn, self.cid).items()]
 
     def call(self, name: str, args: dict) -> str:
-        if name == "search":
-            out = self.search(**{k: v for k, v in args.items()
-                                 if k in {"query", "speaker", "date_from", "date_to", "limit"}})
-        elif name == "get_messages":
-            out = self.get_messages(int(args["seq_from"]), int(args["seq_to"]))
-        elif name == "list_speakers":
-            out = self.list_speakers()
-        else:
-            return f"(알 수 없는 도구: {name})"
+        """Run a tool for the model. Bad arguments come back as text the model can correct, never raise."""
+        try:
+            if name == "search":
+                kw = {k: v for k, v in args.items() if k in {"query", "speaker", "date_from", "date_to", "limit"}}
+                if "limit" in kw:
+                    kw["limit"] = int(kw["limit"])
+                out = self.search(**kw)
+            elif name == "get_messages":
+                out = self.get_messages(int(args["seq_from"]), int(args["seq_to"]))
+            elif name == "list_speakers":
+                out = self.list_speakers()
+            else:
+                return f"(알 수 없는 도구: {name})"
+        except (KeyError, TypeError, ValueError) as e:
+            return f"(도구 오류: {type(e).__name__} {e} — 인자를 확인해 다시 호출하세요)"
         return "\n".join(out) if out else "(결과 없음)"

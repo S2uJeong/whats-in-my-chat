@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from app.agents.verify.checks.base import Check, Issue, VerifyContext
-from app.llm.provider import Usage
+from app.llm.provider import LLMOutputError, Usage
 
 __all__ = ["Verdict", "VerifyContext", "Issue", "verify", "default_checks"]
 
@@ -32,7 +32,10 @@ async def verify(ctx: VerifyContext, checks: list[Check] | None = None) -> tuple
         issues: list[Issue] = []
         for c in checks:
             if c.stage == stage and c.applies(ctx.qtype):
-                issues.extend(await c.run(ctx))
+                try:
+                    issues.extend(await c.run(ctx))
+                except LLMOutputError:
+                    issues.append(Issue(c.name, None, "검증 모델 출력 오류로 확인하지 못함"))
         run.append(stage)
         if issues:
             return Verdict(False, issues, run), ctx.usage

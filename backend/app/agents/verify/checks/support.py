@@ -26,5 +26,8 @@ class Support:
         data, usage = await complete_json(ctx.llm, "verify", build_system("verify", ctx.qtype, ctx.rules),
                                           [{"role": "user", "content": prompt}], 2048)
         ctx.usage = ctx.usage + usage
-        return [Issue(self.name, int(d["index"]), str(d.get("reason", "")))
-                for d in data if not d.get("supported", False)]
+        if isinstance(data, dict):  # tolerate {"results": [...]} wrappers
+            data = next((v for v in data.values() if isinstance(v, list)), [])
+        return [Issue(self.name, int(d["index"]) if str(d.get("index", "")).isdigit() else None,
+                      str(d.get("reason", "")))
+                for d in data if isinstance(d, dict) and not d.get("supported", False)]

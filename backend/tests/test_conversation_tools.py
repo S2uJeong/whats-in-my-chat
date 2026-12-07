@@ -78,3 +78,9 @@ def test_vector_search_not_starved_by_other_rooms(conn):
     mine = seed(conn, [("다라", "전혀 다른 말")])
     save_chunk(conn, mine, 1, 1, "s", [], e.embed(["무관"])[0])
     assert ConversationTools(conn, mine, e).search("양갈비") == ["[#1 2026-11-23 19:00] 다라(친구): 전혀 다른 말"]
+
+
+def test_call_bad_args_returns_error_text(conn):
+    t = ConversationTools(conn, seed(conn, [("다라", "hi")]), FakeEmbedder())
+    assert t.call("get_messages", {"seq_from": 1}).startswith("(도구 오류")
+    assert t.call("search", {"query": "hi", "limit": "5"})   # 문자열 숫자도 허용

@@ -92,3 +92,21 @@ async def test_not_found_runs_only_stage3(make_ctx):
     llm = FakeLLM({"verify": [RECENCY_OK]})
     v, _ = await verify(make_ctx(Answer("대화에서 찾지 못했습니다.", [], True), llm))
     assert v.passed and v.stages_run == [3]
+
+
+async def test_support_accepts_wrapped_array(make_ctx):
+    llm = FakeLLM({"verify": [res('{"results": [{"index": 0, "supported": true}]}'), RECENCY_OK]})
+    v, _ = await verify(make_ctx(answer_with(), llm))
+    assert v.passed
+
+
+async def test_verify_llm_garbage_becomes_issue_not_exception(make_ctx):
+    llm = FakeLLM({"verify": [res("??"), res("??")]})
+    v, _ = await verify(make_ctx(answer_with(), llm))
+    assert not v.passed and v.issues[0].check == "support" and v.issues[0].claim_index is None
+
+
+async def test_recency_list_output_is_retried(make_ctx):
+    llm = FakeLLM({"verify": [SUPPORT_OK, res('["뭔가"]'), RECENCY_OK]})
+    v, _ = await verify(make_ctx(answer_with(), llm))
+    assert v.passed
