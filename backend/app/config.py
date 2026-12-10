@@ -12,3 +12,7 @@ class Settings(BaseSettings):
     chunk_max_messages: int = 80
     input_concurrency: int = 8
     user_id: str = "local"
+    ollama_url: str = "http://localhost:11434"
+    ollama_num_ctx: int = 8192
+    claude_code_bin: str = "claude"
+    embedder: str = "local:BAAI/bge-m3"  # or "ollama:bge-m3"

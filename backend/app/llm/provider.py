@@ -47,14 +47,14 @@ class LLM(Protocol):
 
 
 class AnthropicLLM:
-    def __init__(self, settings, client=None):
+    def __init__(self, settings, client=None, models: dict | None = None):
         if client is None:
             import anthropic
 
             client = anthropic.AsyncAnthropic()
         self.client = client
-        self.models = {"input": settings.model_input, "analysis": settings.model_analysis,
-                       "verify": settings.model_verify}
+        self.models = models or {"input": settings.model_input, "analysis": settings.model_analysis,
+                                 "verify": settings.model_verify}
 
     async def complete(self, role, system, messages, tools=None, max_tokens=2048, tool_choice=None) -> LLMResult:
         kw = dict(model=self.models[role], system=system, messages=messages, max_tokens=max_tokens)

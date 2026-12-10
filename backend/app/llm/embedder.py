@@ -39,3 +39,29 @@ class FakeEmbedder:
             n = math.sqrt(sum(x * x for x in v))
             out.append([x / n for x in v])
         return out
+
+
+class OllamaEmbedder:
+    """Embeddings from a local Ollama server, e.g. `ollama pull bge-m3` (no PyTorch in this process)."""
+
+    dim = 1024
+
+    def __init__(self, model: str = "bge-m3", base_url: str = "http://localhost:11434", transport=None):
+        import httpx
+
+        self.model = model
+        self.client = httpx.Client(base_url=base_url, timeout=300.0, transport=transport)
+
+    def embed(self, texts: list[str]) -> list[list[float]]:
+        r = self.client.post("/api/embed", json={"model": self.model, "input": texts})
+        r.raise_for_status()
+        return [list(map(float, v)) for v in r.json()["embeddings"]]
+
+
+def build_embedder(settings) -> Embedder:
+    kind, _, name = settings.embedder.partition(":")
+    if kind == "ollama":
+        return OllamaEmbedder(name or "bge-m3", base_url=settings.ollama_url)
+    if kind == "local":
+        return BgeM3Embedder(name or "BAAI/bge-m3")
+    raise ValueError(f"unknown embedder {settings.embedder!r}; use local:<model> or ollama:<model>")

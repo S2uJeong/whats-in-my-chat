@@ -46,3 +46,24 @@ async def test_run_case_with_fakes(conn):
                    "analysis": [res(good)], "verify": [res('[]'), res('{"ok":true,"issues":[]}')]})
     out = await run_case(case, FIXTURES, llm, FakeEmbedder(), Settings())
     assert out["passed"] is True and out["verified"] is True and out["retries"] == 0
+
+
+async def test_run_case_reports_tokens_per_provider_and_time():
+    from app.llm.router import RouterLLM
+    case = next(c for c in load_cases(CASES) if c.id == "demo_relative_saturday")
+    good = json.dumps({"answer": "11월 28일(토)", "claims": [], "not_found": False}, ensure_ascii=False)
+    local = FakeLLM({"input": [res('{"summary":"s","tags":[]}')] * 10 + [res("schedule")],
+                     "verify": [res('[]'), res('{"ok":true,"issues":[]}')]})
+    claude = FakeLLM({"analysis": [res(good)]})
+    router = RouterLLM({"input": ("ollama", local), "verify": ("ollama", local), "analysis": ("claude-code", claude)})
+    out = await run_case(case, FIXTURES, router, FakeEmbedder(), Settings())
+    assert out["tokens_by_provider"]["claude-code"] == 15        # 질문 처리 중 Claude 사용량만
+    assert out["tokens_by_provider"]["ollama"] == 45             # 분류 1 + 검증 2 (업로드 요약 제외)
+    assert out["upload_tokens_by_provider"]["ollama"] > 0
+    assert out["seconds"] >= 0
+
+
+def test_build_embedder():
+    from app.llm.embedder import BgeM3Embedder, OllamaEmbedder, build_embedder
+    assert isinstance(build_embedder(Settings(embedder="ollama:bge-m3")), OllamaEmbedder)
+    assert isinstance(build_embedder(Settings()), BgeM3Embedder)
