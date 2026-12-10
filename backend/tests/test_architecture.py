@@ -38,4 +38,5 @@ def test_agents_do_not_import_each_other():
 
 
 def test_private_dir_is_gitignored():
-    assert "eval/private/" in (ROOT / ".gitignore").read_text()
+    text = (ROOT / ".gitignore").read_text()
+    assert "eval/private/" in text and "eval/results/" in text

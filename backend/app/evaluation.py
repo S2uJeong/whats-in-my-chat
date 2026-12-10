@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -58,14 +59,27 @@ def prepare_conversation(conn, fixture_path: Path, me: str) -> int:
     return cid
 
 
+def _snapshot(llm) -> dict[str, int]:
+    return {p: u.input_tokens + u.output_tokens for p, u in getattr(llm, "usage_by_provider", {}).items()}
+
+
+def _diff(after: dict[str, int], before: dict[str, int]) -> dict[str, int]:
+    return {p: after[p] - before.get(p, 0) for p in after if after[p] - before.get(p, 0)}
+
+
 async def run_case(case: Case, fixtures_dir: Path, llm, embedder, settings) -> dict:
     conn = connect(":memory:")
     try:
         cid = prepare_conversation(conn, Path(fixtures_dir) / case.fixture, case.me)
+        s0 = _snapshot(llm)
         await process_conversation(conn, cid, llm, embedder, settings)
+        s1 = _snapshot(llm)
+        t0 = time.perf_counter()
         r = await ask(conn, cid, case.question, llm, embedder, settings)
+        seconds = time.perf_counter() - t0
         return {"id": case.id, "passed": score(case, r.answer), "verified": r.verdict.passed,
                 "retries": r.retries, "tokens": r.usage.input_tokens + r.usage.output_tokens,
-                "answer": r.answer.answer}
+                "tokens_by_provider": _diff(_snapshot(llm), s1), "upload_tokens_by_provider": _diff(s1, s0),
+                "seconds": round(seconds, 1), "answer": r.answer.answer}
     finally:
         conn.close()
